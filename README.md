@@ -47,3 +47,4 @@ You can run SplitLab locally by opening `index.html` directly in any web browser
 # Serves the directory on http://localhost:8000
 python -m http.server 8000
 ```
+Live Link: https://tanisha240405.github.io/SPLITLAB/
