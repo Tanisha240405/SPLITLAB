@@ -1,0 +1,2055 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SplitLab — A/B Testing &amp; Statistical Analysis Console</title>
+<meta name="description" content="A real-time A/B testing and statistical analysis console: sample size planning, two-proportion z-tests, Welch's t-tests, Bayesian inference, and CSV-driven experimentation.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<style>
+  :root{
+    --bg:            #1C1D26;
+    --bg-raised:     #23252F;
+    --bg-card:       #262838;
+    --line:          #34364a;
+    --coral:         #FFAC88;
+    --peach:         #FFC695;
+    --gray:          #7C7777;
+    --taupe:         #AE9281;
+    --slate:         #4E5462;
+    --text-hi:       #F4EFE9;
+    --text-mid:      #C7C3D6;
+    --text-low:      #8C8AA0;
+    --good:          #FFAC88;
+    --bad:           #7C7777;
+    --radius:        14px;
+    --shadow:        0 10px 30px rgba(0,0,0,0.35);
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:
+      radial-gradient(1200px 600px at 85% -10%, rgba(255,172,136,0.08), transparent 60%),
+      radial-gradient(900px 500px at -10% 110%, rgba(78,84,98,0.25), transparent 60%),
+      var(--bg);
+    color:var(--text-hi);
+    font-family:'Inter',sans-serif;
+    min-height:100vh;
+  }
+  h1,h2,h3,.display{font-family:'Fraunces',serif; font-optical-sizing:auto;}
+  .mono{font-family:'JetBrains Mono',monospace;}
+  a{color:inherit;}
+  ::selection{background:var(--coral); color:#1C1D26;}
+
+  /* ---------- Layout shell ---------- */
+  .shell{display:grid; grid-template-columns:248px 1fr; min-height:100vh;}
+  @media (max-width:880px){ .shell{grid-template-columns:1fr;} .sidebar{position:sticky; top:0; z-index:20;} }
+
+  .sidebar{
+    background:var(--bg-raised);
+    border-right:1px solid var(--line);
+    padding:22px 16px;
+    display:flex; flex-direction:column; gap:22px;
+  }
+  .brand{display:flex; align-items:center; gap:10px; padding:0 6px;}
+  .brand-mark{width:34px; height:34px; border-radius:9px; background:linear-gradient(145deg,var(--coral),var(--peach)); display:flex; align-items:center; justify-content:center; font-family:'Fraunces',serif; font-weight:700; color:#1C1D26; font-size:18px; flex:none;}
+  .brand-name{font-family:'Fraunces',serif; font-size:19px; font-weight:600; letter-spacing:0.2px;}
+  .brand-sub{font-size:11px; color:var(--text-low); margin-top:-2px;}
+
+  .nav{display:flex; flex-direction:column; gap:4px;}
+  .nav-item{
+    display:flex; align-items:center; gap:10px;
+    padding:10px 12px; border-radius:10px; cursor:pointer;
+    color:var(--text-mid); font-size:14px; font-weight:500;
+    border:1px solid transparent;
+    transition:background .18s ease, color .18s ease, border-color .18s ease, transform .18s ease;
+    user-select:none;
+  }
+  .nav-item .num{font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--text-low); width:18px;}
+  .nav-item:hover{background:rgba(255,172,136,0.06); color:var(--text-hi);}
+  .nav-item.active{background:rgba(255,172,136,0.1); border-color:rgba(255,172,136,0.35); color:var(--text-hi);}
+  .nav-item.active .num{color:var(--coral);}
+
+  .sidebar-foot{margin-top:auto; font-size:11.5px; color:var(--text-low); padding:0 6px; line-height:1.5;}
+  .sidebar-foot b{color:var(--text-mid);}
+
+  .main{padding:28px 34px 60px; max-width:1180px; width:100%; margin:0 auto;}
+  @media (max-width:640px){ .main{padding:18px 16px 50px;} }
+
+  .page{display:none; animation:rise .38s cubic-bezier(.2,.7,.2,1);}
+  .page.active{display:block;}
+  @keyframes rise{ from{opacity:0; transform:translateY(10px);} to{opacity:1; transform:translateY(0);} }
+
+  .page-head{margin-bottom:26px;}
+  .eyebrow{font-family:'JetBrains Mono',monospace; font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--coral); margin-bottom:8px;}
+  .page-title{font-size:32px; margin:0 0 8px; font-weight:600;}
+  .page-desc{color:var(--text-mid); max-width:640px; font-size:14.5px; line-height:1.6; margin:0;}
+
+  .grid{display:grid; gap:18px;}
+  .grid-2{grid-template-columns:1fr 1fr;}
+  .grid-3{grid-template-columns:repeat(3,1fr);}
+  @media (max-width:820px){ .grid-2,.grid-3{grid-template-columns:1fr;} }
+
+  .card{
+    background:var(--bg-card);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    padding:22px;
+  }
+  .card h3{margin:0 0 4px; font-size:16px; font-weight:600;}
+  .card .hint{color:var(--text-low); font-size:12.5px; margin:0 0 16px; line-height:1.5;}
+
+  label{display:block; font-size:12.5px; color:var(--text-mid); margin-bottom:6px; font-weight:500;}
+  .field{margin-bottom:14px;}
+  input[type=number], input[type=text], select, textarea{
+    width:100%; background:var(--bg-raised); border:1px solid var(--line); color:var(--text-hi);
+    padding:10px 12px; border-radius:9px; font-size:14px; font-family:'JetBrains Mono',monospace;
+    transition:border-color .15s ease, box-shadow .15s ease;
+  }
+  input:focus, select:focus, textarea:focus{outline:none; border-color:var(--coral); box-shadow:0 0 0 3px rgba(255,172,136,0.15);}
+  .row{display:flex; gap:12px;}
+  .row > .field{flex:1;}
+
+  .btn{
+    display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    background:linear-gradient(135deg,var(--coral),var(--peach)); color:#22160f;
+    border:none; padding:11px 20px; border-radius:10px; font-weight:600; font-size:14px;
+    cursor:pointer; transition:transform .15s ease, box-shadow .15s ease; font-family:'Inter',sans-serif;
+  }
+  .btn:hover{transform:translateY(-1px); box-shadow:0 8px 22px rgba(255,172,136,0.25);}
+  .btn:active{transform:translateY(0);}
+  .btn.secondary{background:transparent; border:1px solid var(--line); color:var(--text-hi);}
+  .btn.secondary:hover{border-color:var(--taupe); box-shadow:none;}
+  .btn.ghost{background:transparent; color:var(--text-low); padding:8px 10px; font-weight:500;}
+  .btn-row{display:flex; gap:10px; flex-wrap:wrap; margin-top:4px;}
+
+  .stat{background:var(--bg-raised); border:1px solid var(--line); border-radius:11px; padding:14px 16px;}
+  .stat .label{font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-low); margin-bottom:6px;}
+  .stat .value{font-family:'JetBrains Mono',monospace; font-size:22px; font-weight:700; color:var(--text-hi);}
+  .stat .value.win{color:var(--coral);}
+  .stat .sub{font-size:11.5px; color:var(--text-low); margin-top:4px;}
+
+  .badge{display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:5px 11px; border-radius:100px;}
+  .badge.win{background:rgba(255,172,136,0.16); color:var(--coral); border:1px solid rgba(255,172,136,.4);}
+  .badge.lose{background:rgba(124,119,119,0.18); color:#c9c5c5; border:1px solid rgba(124,119,119,.5);}
+  .badge.dot{width:7px; height:7px; border-radius:50%; background:currentColor; padding:0;}
+
+  table{width:100%; border-collapse:collapse; font-size:13px;}
+  th{text-align:left; color:var(--text-low); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.05em; padding:8px 10px; border-bottom:1px solid var(--line);}
+  td{padding:10px 10px; border-bottom:1px solid var(--line); font-family:'JetBrains Mono',monospace; font-size:12.5px;}
+  tr:last-child td{border-bottom:none;}
+
+  .tooltip{position:relative; display:inline-flex; cursor:help; color:var(--text-low); border:1px solid var(--line); border-radius:50%; width:15px; height:15px; align-items:center; justify-content:center; font-size:10px; font-weight:700; margin-left:6px;}
+  .tooltip:hover{color:var(--coral); border-color:var(--coral);}
+  .tooltip .tip{
+    position:absolute; bottom:130%; left:50%; transform:translateX(-50%);
+    background:#0f1017; border:1px solid var(--line); color:var(--text-mid);
+    padding:10px 12px; border-radius:8px; width:230px; font-size:12px; line-height:1.5;
+    font-family:'Inter',sans-serif; opacity:0; pointer-events:none; transition:opacity .15s ease;
+    box-shadow:var(--shadow); z-index:30;
+  }
+  .tooltip:hover .tip{opacity:1;}
+
+  /* ---------- Signature element: Confidence Dial ---------- */
+  .dial-wrap{display:flex; flex-direction:column; align-items:center; gap:10px; padding:6px 0 2px;}
+  .dial-verdict{font-family:'Fraunces',serif; font-size:20px; font-weight:600; text-align:center; transition:color .4s ease;}
+  .dial-sub{font-size:12px; color:var(--text-low); text-align:center; max-width:260px;}
+  #needle, #needle2{transform-origin:130px 130px; transition:transform 1.1s cubic-bezier(.16,1,.3,1);}
+  #dialFillArc, #dialFillArc2{transition:stroke-dashoffset 1.1s cubic-bezier(.16,1,.3,1), stroke 1.1s ease;}
+
+  .divider{height:1px; background:var(--line); margin:22px 0; border:none;}
+
+  .note{background:rgba(174,146,129,0.1); border:1px solid rgba(174,146,129,0.35); border-radius:10px; padding:12px 14px; font-size:12.5px; color:var(--text-mid); line-height:1.6;}
+  .note b{color:var(--taupe);}
+
+  .drop{
+    border:1.5px dashed var(--line); border-radius:12px; padding:26px; text-align:center;
+    color:var(--text-low); font-size:13px; cursor:pointer; transition:border-color .15s ease, background .15s ease;
+  }
+  .drop:hover, .drop.drag{border-color:var(--coral); background:rgba(255,172,136,0.05);}
+  .drop b{color:var(--text-mid);}
+
+  .hist-row{display:flex; align-items:center; justify-content:space-between; padding:12px 14px; border:1px solid var(--line); border-radius:10px; margin-bottom:8px; background:var(--bg-raised);}
+  .hist-row .meta{font-size:12px; color:var(--text-low);}
+  .hist-row .name{font-weight:600; font-size:13.5px; color:var(--text-hi); margin-bottom:2px;}
+  .empty{text-align:center; padding:50px 20px; color:var(--text-low); font-size:13.5px;}
+  .empty .big{font-size:34px; margin-bottom:10px;}
+
+  .learn-item{border:1px solid var(--line); border-radius:12px; padding:16px 18px; margin-bottom:12px; background:var(--bg-raised);}
+  .learn-item h4{margin:0 0 6px; font-size:14.5px; font-family:'Fraunces',serif; font-weight:600;}
+  .learn-item p{margin:0; font-size:13px; color:var(--text-mid); line-height:1.65;}
+  .learn-item .formula{margin-top:8px; font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--peach); background:rgba(0,0,0,0.2); padding:8px 10px; border-radius:6px; overflow-x:auto;}
+
+  .chip-toggle{display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap;}
+  .chip{padding:7px 14px; border-radius:100px; border:1px solid var(--line); font-size:12.5px; cursor:pointer; color:var(--text-mid); transition:all .15s ease;}
+  .chip.active{background:var(--coral); color:#22160f; border-color:var(--coral); font-weight:600;}
+
+  canvas{max-width:100%;}
+  .chart-wrapper{position:relative; height:150px; width:100%;}
+  ::-webkit-scrollbar{width:9px; height:9px;}
+  ::-webkit-scrollbar-thumb{background:var(--slate); border-radius:6px;}
+  ::-webkit-scrollbar-track{background:transparent;}
+
+  /* Checklist styles */
+  .checklist-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--text-mid);
+    line-height: 1.5;
+  }
+  .chk-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    font-size: 11px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .chk-pass {
+    background: rgba(255,172,136,0.15);
+    color: var(--coral);
+    border: 1px solid rgba(255,172,136,0.4);
+  }
+  .chk-fail {
+    background: rgba(124,119,119,0.15);
+    color: var(--gray);
+    border: 1px solid rgba(124,119,119,0.4);
+  }
+  .chk-unknown {
+    background: rgba(78,84,98,0.15);
+    color: var(--slate);
+    border: 1px solid rgba(78,84,98,0.4);
+  }
+  /* Progress bar */
+  .progress-bg {
+    background: var(--bg-raised);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    height: 10px;
+    overflow: hidden;
+    width: 100%;
+    margin-top: 6px;
+  }
+  .progress-fill {
+    background: linear-gradient(90deg, var(--coral), var(--peach));
+    height: 100%;
+    width: 0%;
+    transition: width 0.3s ease;
+  }
+
+  /* Splash Overlay Styles */
+  #splash-overlay {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: #1C1D26;
+    z-index: 99999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    cursor: pointer;
+    opacity: 1;
+    transition: opacity 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .splash-container {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+  }
+  .splash-wordmark {
+    display: flex;
+    font-family: 'Fraunces', serif;
+    font-size: clamp(3rem, 12vw, 7rem);
+    font-weight: 700;
+    color: #F4EFE9;
+    user-select: none;
+    position: relative;
+    opacity: 0;
+    transform: scale(0.92);
+    transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.6s ease;
+  }
+  .splash-wordmark.visible {
+    opacity: 1;
+    transform: scale(1);
+  }
+  .splash-half {
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    transition: transform 0.8s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.8s ease;
+  }
+  .splash-left {
+    align-items: flex-end;
+    transform-origin: right center;
+    padding-right: 2px;
+  }
+  .splash-right {
+    align-items: flex-start;
+    transform-origin: left center;
+    padding-left: 2px;
+  }
+  .splash-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: clamp(10px, 2vw, 14px);
+    letter-spacing: 0.2em;
+    color: var(--text-low);
+    text-transform: uppercase;
+    margin-top: 12px;
+    opacity: 0;
+    position: absolute;
+    top: 100%;
+    transition: opacity 0.4s ease;
+  }
+  .splash-left .splash-label {
+    right: 15px;
+  }
+  .splash-right .splash-label {
+    left: 15px;
+  }
+  .splash-line {
+    position: absolute;
+    width: 2px;
+    height: 0%;
+    background: #FFAC88;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    transition: height 0.6s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.6s ease;
+    z-index: 2;
+  }
+  .splash-skip {
+    position: absolute;
+    bottom: 30px;
+    right: 30px;
+    font-family: 'Inter', sans-serif;
+    font-size: 12px;
+    color: var(--text-low);
+    opacity: 0.4;
+    cursor: pointer;
+    transition: opacity 0.2s ease;
+    z-index: 10;
+    user-select: none;
+    letter-spacing: 0.05em;
+  }
+  .splash-skip:hover {
+    opacity: 0.9;
+  }
+
+  @media (prefers-reduced-motion:reduce){
+    .page{animation:none;}
+    #needle, #needle2, #dialFillArc, #dialFillArc2{transition:none;}
+    #splash-overlay { display: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Splash Screen Overlay -->
+<div id="splash-overlay" onclick="skipSplash()">
+  <div class="splash-container">
+    <div class="splash-wordmark" id="splashWordmark">
+      <div class="splash-half splash-left" id="splashLeft">
+        <span class="splash-text">Split</span>
+        <span class="splash-label" id="labelA">A</span>
+      </div>
+      <div class="splash-half splash-right" id="splashRight">
+        <span class="splash-text">Lab</span>
+        <span class="splash-label" id="labelB">B</span>
+      </div>
+    </div>
+    <div class="splash-line" id="splashLine"></div>
+    <div class="splash-skip" onclick="event.stopPropagation(); skipSplash()">Skip</div>
+  </div>
+</div>
+<script>
+  function skipSplash() {
+    const overlay = document.getElementById('splash-overlay');
+    if (overlay) {
+      overlay.style.transition = 'none';
+      overlay.style.display = 'none';
+      overlay.remove();
+    }
+    sessionStorage.setItem('splitlab_splash_played', 'true');
+  }
+  if (sessionStorage.getItem('splitlab_splash_played') === 'true' || 
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    document.getElementById('splash-overlay').style.display = 'none';
+  }
+</script>
+
+<div class="shell">
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">S</div>
+      <div>
+        <div class="brand-name">SplitLab</div>
+        <div class="brand-sub">Experimentation console</div>
+      </div>
+    </div>
+
+    <nav class="nav" id="navList">
+      <div class="nav-item active" data-page="overview"><span class="num">00</span> Overview</div>
+      <div class="nav-item" data-page="design"><span class="num">01</span> Design the Test</div>
+      <div class="nav-item" data-page="data"><span class="num">02</span> Load Data</div>
+      <div class="nav-item" data-page="results"><span class="num">03</span> Results &amp; Significance</div>
+      <div class="nav-item" data-page="bayes"><span class="num">04</span> Bayesian View</div>
+      <div class="nav-item" data-page="history"><span class="num">05</span> History</div>
+      <div class="nav-item" data-page="advanced"><span class="num">06</span> Advanced Tools</div>
+      <div class="nav-item" data-page="learn"><span class="num">07</span> Method Notes</div>
+    </nav>
+
+    <div class="sidebar-foot">
+      All computation runs <b>locally in your browser</b>. No data leaves this page. Saved runs persist in this browser only.
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+
+    <!-- 00 OVERVIEW -->
+    <section class="page active" id="page-overview">
+      <div class="page-head">
+        <div class="eyebrow">Statistical Analysis Console</div>
+        <h1 class="page-title">Plan, run, and read A/B tests end to end.</h1>
+        <p class="page-desc">SplitLab takes an experiment from a sample-size plan to a significance verdict: two-proportion z-tests for conversion metrics, Welch's t-tests for continuous metrics, a Bayesian beta-binomial view, and a CSV pipeline for real data. Everything below is one working tool, not a mockup.</p>
+      </div>
+
+      <div class="grid grid-3" style="margin-bottom:18px;">
+        <div class="card">
+          <h3>01 · Design</h3>
+          <p class="hint">Work out how many users each variant needs before you launch, given a baseline rate, a minimum detectable effect, and your power target.</p>
+        </div>
+        <div class="card">
+          <h3>02 · Measure</h3>
+          <p class="hint">Enter counts by hand, generate a synthetic dataset, or upload a CSV of raw rows to get descriptive stats automatically.</p>
+        </div>
+        <div class="card">
+          <h3>03 · Decide</h3>
+          <p class="hint">Read the verdict off the confidence dial, check the interval and effect size, then log the run to a permanent history.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>The confidence dial</h3>
+        <p class="hint">This gauge is the single output every test in the console produces: a needle position derived from your p-value, and a plain-language verdict underneath it. It is generated live from whatever test you last ran — try it now with the demo below.</p>
+        <div class="dial-wrap">
+          <svg width="260" height="150" viewBox="0 0 260 150">
+            <path d="M 20 130 A 110 110 0 0 1 240 130" fill="none" stroke="#34364a" stroke-width="14" stroke-linecap="round"/>
+            <path id="dialFillArc" d="M 20 130 A 110 110 0 0 1 240 130" fill="none" stroke="#7C7777" stroke-width="14" stroke-linecap="round" stroke-dasharray="345.6" stroke-dashoffset="345.6"/>
+            <line id="needle" x1="130" y1="130" x2="130" y2="34" stroke="#F4EFE9" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="130" cy="130" r="7" fill="#F4EFE9"/>
+          </svg>
+          <div class="dial-verdict" id="overviewVerdict">Waiting for a test run</div>
+          <div class="dial-sub" id="overviewVerdictSub">Run the demo experiment to see the dial move, or jump straight to Design the Test.</div>
+          <div class="btn-row">
+            <button class="btn" onclick="runDemoFromOverview()">Run demo experiment</button>
+            <button class="btn secondary" onclick="goTo('design')">Design my own test →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 01 DESIGN -->
+    <section class="page" id="page-design">
+      <div class="page-head">
+        <div class="eyebrow">Step 01</div>
+        <h1 class="page-title">Sample size &amp; power calculator</h1>
+        <p class="page-desc">Estimate how many users per variant you need to reliably detect a real effect, before you spend traffic finding out the hard way.</p>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>Test parameters</h3>
+          <p class="hint">Defaults reflect a typical conversion-rate experiment. Edit any field — the plan below recalculates instantly.</p>
+
+          <div class="field">
+            <label>Baseline conversion rate (%) <span class="tooltip">i<span class="tip">Your current conversion rate for the control experience, e.g. 4.5 for 4.5%.</span></span></label>
+            <input type="number" id="ss_baseline" value="4.5" step="0.1">
+          </div>
+          <div class="row">
+            <div class="field">
+              <label>Minimum detectable effect <span class="tooltip">i<span class="tip">The smallest relative lift you actually care about catching. 10 means "detect a 10% relative improvement."</span></span></label>
+              <input type="number" id="ss_mde" value="10" step="1">
+            </div>
+            <div class="field">
+              <label>MDE type</label>
+              <select id="ss_mdetype">
+                <option value="relative">Relative (%)</option>
+                <option value="absolute">Absolute (pts)</option>
+              </select>
+            </div>
+          </div>
+          <div class="row">
+            <div class="field">
+              <label>Significance level (α)</label>
+              <select id="ss_alpha">
+                <option value="0.10">0.10</option>
+                <option value="0.05" selected>0.05</option>
+                <option value="0.01">0.01</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Statistical power (1−β)</label>
+              <select id="ss_power">
+                <option value="0.80" selected>0.80</option>
+                <option value="0.90">0.90</option>
+                <option value="0.95">0.95</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label>Number of variants (incl. control)</label>
+            <input type="number" id="ss_variants" value="2" min="2" max="8" step="1">
+          </div>
+          <div class="note" id="ss_bonf_note" style="display:none;">
+            <b>Multiple comparisons:</b> with more than 2 variants, pairwise significance thresholds are Bonferroni-corrected in the Results tab to control the family-wise error rate.
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Recommended plan</h3>
+          <div class="grid grid-2" style="margin-bottom:14px;">
+            <div class="stat">
+              <div class="label">Per variant</div>
+              <div class="value win" id="ss_perGroup">—</div>
+              <div class="sub">users needed</div>
+            </div>
+            <div class="stat">
+              <div class="label">Total sample</div>
+              <div class="value" id="ss_total">—</div>
+              <div class="sub">across all variants</div>
+            </div>
+          </div>
+          <div class="field">
+            <label>Estimated daily traffic to the experiment</label>
+            <input type="number" id="ss_traffic" value="800" step="50">
+          </div>
+          <div class="stat" style="margin-bottom:14px;">
+            <div class="label">Estimated runtime</div>
+            <div class="value" id="ss_days">—</div>
+            <div class="sub">calendar days at the traffic above</div>
+          </div>
+          <div class="chart-wrapper" style="height:140px;"><canvas id="powerCurveChart"></canvas></div>
+          <p class="hint" style="margin-top:10px; margin-bottom:0;">Curve: required sample size per variant as the minimum detectable effect shrinks. Smaller effects cost disproportionately more traffic.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 DATA -->
+    <section class="page" id="page-data">
+      <div class="page-head">
+        <div class="eyebrow">Step 02</div>
+        <h1 class="page-title">Load your experiment data</h1>
+        <p class="page-desc">Use manual counts for a quick check, generate a synthetic dataset to demo the console, or upload a CSV of raw per-user rows.</p>
+      </div>
+
+      <div class="chip-toggle">
+        <div class="chip active" data-mode="proportion" onclick="setDataMode('proportion')">Conversion (proportions)</div>
+        <div class="chip" data-mode="continuous" onclick="setDataMode('continuous')">Continuous metric (mean)</div>
+        <div class="chip" data-mode="csv" onclick="setDataMode('csv')">Upload CSV</div>
+      </div>
+
+      <!-- proportion mode -->
+      <div class="grid grid-2" id="mode_proportion">
+        <div class="card">
+          <h3>Control (A)</h3>
+          <div class="row">
+            <div class="field"><label>Visitors</label><input type="number" id="p_visA" value="4200"></div>
+            <div class="field"><label>Conversions</label><input type="number" id="p_convA" value="189"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Variant (B)</h3>
+          <div class="row">
+            <div class="field"><label>Visitors</label><input type="number" id="p_visB" value="4150"></div>
+            <div class="field"><label>Conversions</label><input type="number" id="p_convB" value="228"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- continuous mode -->
+      <div class="grid grid-2" id="mode_continuous" style="display:none;">
+        <div class="card">
+          <h3>Control (A)</h3>
+          <div class="row">
+            <div class="field"><label>n</label><input type="number" id="c_nA" value="500"></div>
+            <div class="field"><label>Mean</label><input type="number" id="c_meanA" value="42.10" step="0.1"></div>
+            <div class="field"><label>Std dev</label><input type="number" id="c_sdA" value="12.4" step="0.1"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Variant (B)</h3>
+          <div class="row">
+            <div class="field"><label>n</label><input type="number" id="c_nB" value="510"></div>
+            <div class="field"><label>Mean</label><input type="number" id="c_meanB" value="45.30" step="0.1"></div>
+            <div class="field"><label>Std dev</label><input type="number" id="c_sdB" value="13.1" step="0.1"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- csv mode -->
+      <div id="mode_csv" style="display:none;">
+        <div class="card">
+          <h3>Upload a CSV</h3>
+          <p class="hint">Needs a <b>group</b> column (two values, e.g. "control"/"treatment") and a <b>metric</b> column. If the metric is 0/1 it's treated as a conversion; otherwise as a continuous measurement. One row = one user.</p>
+          <div class="drop" id="dropZone" onclick="document.getElementById('csvInput').click()">
+            <b>Click to choose a file</b> or drag one here — .csv only
+          </div>
+          <input type="file" id="csvInput" accept=".csv" style="display:none;">
+          <div id="csvColMap" style="display:none; margin-top:16px;">
+            <div class="row">
+              <div class="field"><label>Group column</label><select id="csvGroupCol"></select></div>
+              <div class="field"><label>Metric column</label><select id="csvMetricCol"></select></div>
+            </div>
+            <button class="btn" onclick="processCsv()">Compute from CSV</button>
+          </div>
+          <div id="csvStatus" class="hint" style="margin-top:10px;"></div>
+        </div>
+      </div>
+
+      <div class="btn-row" style="margin-top:18px;">
+        <button class="btn" onclick="generateSyntheticData()">Generate synthetic dataset</button>
+        <button class="btn secondary" onclick="goTo('results')">Go to Results →</button>
+      </div>
+    </section>
+
+    <!-- 03 RESULTS -->
+    <section class="page" id="page-results">
+      <div class="page-head">
+        <div class="eyebrow">Step 03</div>
+        <h1 class="page-title">Results &amp; statistical significance</h1>
+        <p class="page-desc">The test type is chosen automatically based on your data in Step 02: a two-proportion z-test for conversion data, Welch's t-test for continuous data.</p>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>Verdict</h3>
+          <div class="dial-wrap">
+            <svg width="260" height="150" viewBox="0 0 260 150">
+              <path d="M 20 130 A 110 110 0 0 1 240 130" fill="none" stroke="#34364a" stroke-width="14" stroke-linecap="round"/>
+              <path id="dialFillArc2" d="M 20 130 A 110 110 0 0 1 240 130" fill="none" stroke="#7C7777" stroke-width="14" stroke-linecap="round" stroke-dasharray="345.6" stroke-dashoffset="345.6"/>
+              <line id="needle2" x1="130" y1="130" x2="130" y2="34" stroke="#F4EFE9" stroke-width="3" stroke-linecap="round"/>
+              <circle cx="130" cy="130" r="7" fill="#F4EFE9"/>
+            </svg>
+            <div class="dial-verdict" id="resVerdict">Run a test in Step 02</div>
+            <div class="dial-sub" id="resVerdictSub">Enter data on the Load Data tab, then this dial reflects the result live.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Key numbers</h3>
+          <div class="grid grid-2" id="resultsStats">
+            <div class="stat"><div class="label">Test used</div><div class="value" id="r_testType" style="font-size:15px;">—</div></div>
+            <div class="stat"><div class="label">p-value</div><div class="value" id="r_pvalue">—</div></div>
+            <div class="stat"><div class="label">Effect / uplift</div><div class="value" id="r_effect">—</div></div>
+            <div class="stat"><div class="label">95% CI (difference)</div><div class="value" id="r_ci" style="font-size:14px;">—</div></div>
+          </div>
+          <div class="btn-row" style="margin-top:14px;">
+            <button class="btn secondary" onclick="saveToHistory()">Save this run to history</button>
+            <button class="btn secondary" onclick="exportCsv()">Export report (CSV)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-2" style="margin-top:18px;">
+        <div class="card">
+          <h3>Distributions</h3>
+          <p class="hint">Sampling distributions of each variant's estimate — overlap implies the data can't yet rule out "no difference."</p>
+          <div class="chart-wrapper"><canvas id="distChart"></canvas></div>
+        </div>
+        <div class="card">
+          <h3>Rate / mean comparison</h3>
+          <p class="hint">Point estimate per variant with a 95% confidence interval.</p>
+          <div class="chart-wrapper"><canvas id="barChart"></canvas></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:18px;">
+        <h3>Full statistical summary</h3>
+        <table id="summaryTable">
+          <thead><tr><th>Metric</th><th>Control (A)</th><th>Variant (B)</th></tr></thead>
+          <tbody id="summaryBody"></tbody>
+        </table>
+      </div>
+
+      <div class="note" style="margin-top:18px;" id="peekingNote">
+        <b>Peeking caution:</b> checking a test repeatedly and stopping the moment p &lt; 0.05 inflates your false-positive rate. Decide your sample size in advance (Step 01) and evaluate once you reach it, or use a sequential-testing correction if you must check early.
+      </div>
+    </section>
+
+    <!-- 04 BAYES -->
+    <section class="page" id="page-bayes">
+      <div class="page-head">
+        <div class="eyebrow">Step 04 · optional</div>
+        <h1 class="page-title">Bayesian read of the same experiment</h1>
+        <p class="page-desc">For conversion data, this models each variant's rate as a Beta distribution and asks directly: given the data, what's the probability B actually beats A?</p>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>Prior</h3>
+          <p class="hint">A weak, uninformative prior is used by default (Beta(1,1)) — a flat starting belief that any conversion rate is equally likely before seeing data.</p>
+          <div class="row">
+            <div class="field"><label>Prior α</label><input type="number" id="bayes_priorA" value="1" min="0.5" step="0.5"></div>
+            <div class="field"><label>Prior β</label><input type="number" id="bayes_priorB" value="1" min="0.5" step="0.5"></div>
+          </div>
+          <p class="hint" style="margin-top:6px;">This only applies to conversion (proportion) data loaded in Step 02. Continuous-metric mode does not run a Bayesian model in this build.</p>
+        </div>
+        <div class="card">
+          <h3>Posterior read</h3>
+          <div class="grid grid-2">
+            <div class="stat"><div class="label">P(B beats A)</div><div class="value win" id="bayes_probBwins">—</div></div>
+            <div class="stat"><div class="label">Expected loss choosing B</div><div class="value" id="bayes_loss">—</div></div>
+          </div>
+          <p class="hint" style="margin-top:12px;">Estimated by Monte Carlo sampling 20,000 draws from each variant's posterior Beta distribution, entirely in-browser.</p>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:18px;">
+        <h3>Posterior distributions</h3>
+        <div class="chart-wrapper"><canvas id="bayesChart"></canvas></div>
+      </div>
+    </section>
+
+    <!-- 05 HISTORY -->
+    <section class="page" id="page-history">
+      <div class="page-head">
+        <div class="eyebrow">Step 05</div>
+        <h1 class="page-title">Experiment history</h1>
+        <p class="page-desc">Every run you save is stored in this browser's local storage, so your experiment log survives a page refresh — nothing is sent to a server.</p>
+      </div>
+
+      <!-- FDR Toggle and Hint -->
+      <div class="card" style="margin-bottom: 18px;">
+        <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-hi); font-weight: 600; cursor: pointer; margin-bottom: 6px;">
+          <input type="checkbox" id="fdr_toggle" onchange="toggleFdr()" style="width: 16px; height: 16px; accent-color: var(--coral);">
+          Apply Benjamini-Hochberg (FDR) correction
+        </label>
+        <p class="hint" style="margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-low);">
+          Evaluating multiple p-values in isolation inflates the overall false-positive rate. The false discovery rate (FDR) correction controls this inflation across multiple tests.
+        </p>
+        <div id="fdr_message" style="display: none; margin-top: 10px;"></div>
+      </div>
+
+      <div id="historyList"></div>
+      <div class="btn-row">
+        <button class="btn secondary" onclick="clearHistory()">Clear all history</button>
+      </div>
+    </section>
+
+    <!-- 06 ADVANCED TOOLS -->
+    <section class="page" id="page-advanced">
+      <div class="page-head">
+        <div class="eyebrow">Step 06</div>
+        <h1 class="page-title">Advanced Tools</h1>
+        <p class="page-desc">Pre-register experiment parameters, monitor sample ratios, evaluate test health checklists, and generate decision documents.</p>
+      </div>
+
+      <div class="grid grid-2">
+        <!-- Pre-registration lock -->
+        <div class="card">
+          <h3>Pre-registration lock</h3>
+          <p class="hint">Snapshot your design parameters before starting to prevent optional stopping bias and metric peeking.</p>
+          <div id="lock_display" class="note" style="margin-bottom: 14px; font-size: 12.5px;">
+            No plan locked. Configure parameters in "Design the Test" and lock them here.
+          </div>
+          <div class="btn-row">
+            <button class="btn" onclick="lockPlan()">Lock current plan</button>
+            <button class="btn secondary" onclick="clearLock()">Clear lock</button>
+          </div>
+        </div>
+
+        <!-- SRM Check -->
+        <div class="card">
+          <h3>Sample Ratio Mismatch (SRM) check</h3>
+          <p class="hint">Check if the observed sample ratio deviates significantly from the expected split, indicating assignment bias.</p>
+          <div class="field">
+            <label>Expected traffic share for Control A (%)</label>
+            <input type="number" id="srm_expected_share" value="50" min="1" max="99" step="1">
+          </div>
+          <div id="srm_display" style="margin-top: 14px;">
+            <!-- filled via js -->
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-2" style="margin-top:18px;">
+        <!-- Test health checklist -->
+        <div class="card">
+          <h3>Test health checklist</h3>
+          <p class="hint">Key indicators to verify that the statistical validity criteria of the experiment have been met.</p>
+          <div class="field">
+            <label>Days the test has been running</label>
+            <input type="number" id="health_days_running" value="7" min="1" step="1">
+          </div>
+          <div id="checklist_display" style="display:flex; flex-direction:column; gap:10px; margin-top:14px;">
+            <!-- filled via js -->
+          </div>
+        </div>
+
+        <!-- Decision memo & sharing -->
+        <div class="card">
+          <h3>Decision memo &amp; sharing</h3>
+          <p class="hint">Compile your test results and health checks into a standard Markdown report, or copy a shareable state link.</p>
+          <div class="btn-row" style="margin-top: 14px;">
+            <button class="btn" onclick="generateDecisionMemo()">Generate decision memo (.md)</button>
+            <button class="btn secondary" onclick="copyShareableLink()">Copy shareable link</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07 LEARN -->
+    <section class="page" id="page-learn">
+      <div class="page-head">
+        <div class="eyebrow">Step 07</div>
+        <h1 class="page-title">Method notes</h1>
+        <p class="page-desc">What each number in this console actually means, in plain terms.</p>
+      </div>
+
+      <div class="learn-item">
+        <h4>Two-proportion z-test</h4>
+        <p>Compares conversion rates between two groups. Assumes a pooled proportion under the null hypothesis of "no difference," then measures how many standard errors apart the two observed rates are.</p>
+        <div class="formula">z = (p̂B − p̂A) / √[p̂(1−p̂)(1/nA + 1/nB)]</div>
+      </div>
+      <div class="learn-item">
+        <h4>Welch's t-test</h4>
+        <p>Compares means of a continuous metric (revenue, time-on-page, order size) between two groups, without assuming the groups have equal variance — safer default than Student's t-test.</p>
+        <div class="formula">t = (x̄B − x̄A) / √(sA²/nA + sB²/nB)</div>
+      </div>
+      <div class="learn-item">
+        <h4>Sample size for a proportion test</h4>
+        <p>Required size per group to detect a given minimum effect at a chosen significance level and power, before the test starts collecting data.</p>
+        <div class="formula">n = (zα/2 + zβ)² · [pA(1−pA) + pB(1−pB)] / (pB − pA)²</div>
+      </div>
+      <div class="learn-item">
+        <h4>Confidence interval</h4>
+        <p>A range of plausible values for the true difference between variants, at a stated confidence level (95% here). If it excludes zero, the observed difference is unlikely to be pure noise at that confidence level.</p>
+      </div>
+      <div class="learn-item">
+        <h4>Effect size (Cohen's d)</h4>
+        <p>How large a difference is, in units of standard deviation — a p-value alone tells you a difference is unlikely to be chance, not whether it's practically meaningful. Reported alongside t-tests here.</p>
+      </div>
+      <div class="learn-item">
+        <h4>Bonferroni correction</h4>
+        <p>When testing more than two variants, running many pairwise comparisons inflates the chance of a false positive somewhere. This divides α by the number of comparisons made, tightening the bar for "significant."</p>
+      </div>
+      <div class="learn-item">
+        <h4>Bayesian probability to beat control</h4>
+        <p>Rather than a p-value, this reports the direct probability that B's true conversion rate exceeds A's, plus the expected cost of being wrong if you ship B anyway. Often easier to act on than a null-hypothesis framework.</p>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<script>
+/* =========================================================
+   NAVIGATION
+   ========================================================= */
+function goTo(page){
+  if ((page === 'results' || page === 'bayes') && currentDataMode === 'csv') {
+    alert('Please upload and process a CSV file first, or switch to one of the manual input modes (Conversion or Continuous).');
+    return;
+  }
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active', n.dataset.page===page));
+  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active', p.id==='page-'+page));
+  window.scrollTo({top:0, behavior:'smooth'});
+  
+  // Re-render charts or dials when switching to results or bayes tabs to fix canvas size issues
+  if (page === 'results') {
+    if (distChart) distChart.resize();
+    if (barChart) barChart.resize();
+  } else if (page === 'bayes') {
+    if (bayesChart) bayesChart.resize();
+  } else if (page === 'design') {
+    if (powerChart) powerChart.resize();
+  }
+}
+document.getElementById('navList').addEventListener('click', e=>{
+  const item = e.target.closest('.nav-item');
+  if(item) goTo(item.dataset.page);
+});
+
+/* =========================================================
+   MATH CORE — self-contained, no stats library dependency
+   ========================================================= */
+function erf(x){
+  const sign = x<0?-1:1; x=Math.abs(x);
+  const a1=0.254829592,a2=-0.284496736,a3=1.421413741,a4=-1.453152027,a5=1.061405429,p=0.3275911;
+  const t=1/(1+p*x);
+  const y=1-((((a5*t+a4)*t+a3)*t+a2)*t+a1)*t*Math.exp(-x*x);
+  return sign*y;
+}
+function normalCDF(x, mean=0, sd=1){ return 0.5*(1+erf((x-mean)/(sd*Math.SQRT2))); }
+function normalInv(p){
+  // Acklam's algorithm
+  const a=[-3.969683028665376e+01,2.209460984245205e+02,-2.759285104469687e+02,1.383577518672690e+02,-3.066479806614716e+01,2.506628277459239e+00];
+  const b=[-5.447609879822406e+01,1.615858368580409e+02,-1.556989798598866e+02,6.680131188771972e+01,-1.328068155288572e+01];
+  const c=[-7.784894002430293e-03,-3.223964580411365e-01,-2.400758277161838e+00,-2.549732539343734e+00,4.374664141464968e+00,2.938163982698783e+00];
+  const d=[7.784695709041462e-03,3.224671290700398e-01,2.445134137142996e+00,3.754408661907416e+00];
+  const plow=0.02425, phigh=1-plow;
+  let q,r;
+  if(p<plow){ q=Math.sqrt(-2*Math.log(p)); return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  if(p>phigh){ q=Math.sqrt(-2*Math.log(1-p)); return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  q=p-0.5; r=q*q;
+  return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q / (((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
+}
+function lnGamma(x){
+  const g=7, c=[0.99999999999980993,676.5203681218851,-1259.1392167224028,771.32342877765313,-176.61502916214059,12.507343278686905,-0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7];
+  if(x<0.5) return Math.log(Math.PI/Math.sin(Math.PI*x)) - lnGamma(1-x);
+  x-=1; let a=c[0]; const t=x+g+0.5;
+  for(let i=1;i<g+2;i++) a+=c[i]/(x+i);
+  return 0.5*Math.log(2*Math.PI)+(x+0.5)*Math.log(t)-t+Math.log(a);
+}
+function betacf(x,a,b){
+  const MAXIT=200, EPS=3e-9, FPMIN=1e-30;
+  let qab=a+b, qap=a+1, qam=a-1, c=1, d=1-qab*x/qap;
+  if(Math.abs(d)<FPMIN) d=FPMIN;
+  d=1/d; let h=d;
+  for(let m=1;m<=MAXIT;m++){
+    const m2=2*m;
+    let aa=m*(b-m)*x/((qam+m2)*(a+m2));
+    d=1+aa*d; if(Math.abs(d)<FPMIN) d=FPMIN;
+    c=1+aa/c; if(Math.abs(c)<FPMIN) c=FPMIN;
+    d=1/d; h*=d*c;
+    aa=-(a+m)*(qab+m)*x/((a+m2)*(qap+m2));
+    d=1+aa*d; if(Math.abs(d)<FPMIN) d=FPMIN;
+    c=1+aa/c; if(Math.abs(c)<FPMIN) c=FPMIN;
+    d=1/d; const del=d*c; h*=del;
+    if(Math.abs(del-1)<EPS) break;
+  }
+  return h;
+}
+function incompleteBeta(x,a,b){
+  if(x<=0) return 0; if(x>=1) return 1;
+  const bt=Math.exp(lnGamma(a+b)-lnGamma(a)-lnGamma(b)+a*Math.log(x)+b*Math.log(1-x));
+  if(x < (a+1)/(a+b+2)) return bt*betacf(x,a,b)/a;
+  return 1-bt*betacf(1-x,b,a)/b;
+}
+function tCDF(t, df){
+  const x = df/(df+t*t);
+  const ib = incompleteBeta(x, df/2, 0.5);
+  return t>0 ? 1-0.5*ib : 0.5*ib;
+}
+function tTwoTailedP(t, df){ return 2*(1-tCDF(Math.abs(t), df)); }
+function zTwoTailedP(z){ return 2*(1-normalCDF(Math.abs(z))); }
+
+/* Marsaglia-Tsang gamma sampler + beta sampler for Monte Carlo Bayesian estimate */
+function randNormal(){ let u=0,v=0; while(u===0)u=Math.random(); while(v===0)v=Math.random(); return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); }
+function randGamma(shape){
+  if(shape<1){ const u=Math.random(); return randGamma(1+shape)*Math.pow(u,1/shape); }
+  const d=shape-1/3, c=1/Math.sqrt(9*d);
+  while(true){
+    let x,v;
+    do{ x=randNormal(); v=1+c*x; }while(v<=0);
+    v=v*v*v;
+    const u=Math.random();
+    if(u < 1-0.0331*x*x*x*x) return d*v;
+    if(Math.log(u) < 0.5*x*x + d*(1-v+Math.log(v))) return d*v;
+  }
+}
+function randBeta(a,b){ const x=randGamma(a), y=randGamma(b); return x/(x+y); }
+
+/* =========================================================
+   STATE
+   ========================================================= */
+let currentDataMode = 'proportion';
+let lastResult = null; // populated by calcAB()
+let history = JSON.parse(localStorage.getItem('splitlab_history') || '[]');
+
+/* =========================================================
+   01 — SAMPLE SIZE CALCULATOR
+   ========================================================= */
+let powerChart;
+function calcSampleSize(){
+  const baselineVal = parseFloat(document.getElementById('ss_baseline').value);
+  const baseline = isNaN(baselineVal) ? 0.05 : baselineVal/100;
+  const mdeVal = parseFloat(document.getElementById('ss_mde').value) || 0;
+  const mdeType = document.getElementById('ss_mdetype').value;
+  const alpha = parseFloat(document.getElementById('ss_alpha').value) || 0.05;
+  const power = parseFloat(document.getElementById('ss_power').value) || 0.80;
+  const variants = parseInt(document.getElementById('ss_variants').value) || 2;
+  const traffic = parseFloat(document.getElementById('ss_traffic').value) || 1;
+
+  document.getElementById('ss_bonf_note').style.display = variants>2 ? 'block' : 'none';
+
+  // Apply Bonferroni correction to alpha if variants > 2 for sample size planning
+  const adjustedAlpha = variants > 2 ? alpha / (variants - 1) : alpha;
+
+  const pA = baseline;
+  const pB = mdeType==='relative' ? baseline*(1+mdeVal/100) : baseline + mdeVal/100;
+
+  const zAlpha = normalInv(1-adjustedAlpha/2);
+  const zBeta = normalInv(power);
+  const n = requiredN(pA,pB,zAlpha,zBeta);
+
+  document.getElementById('ss_perGroup').textContent = (isFinite(n) && !isNaN(n) && n > 0) ? Math.ceil(n).toLocaleString() : '—';
+  document.getElementById('ss_total').textContent = (isFinite(n) && !isNaN(n) && n > 0) ? Math.ceil(n*variants).toLocaleString() : '—';
+  const days = (isFinite(n) && !isNaN(n) && n > 0) ? Math.ceil((n*variants)/traffic) : '—';
+  document.getElementById('ss_days').textContent = (isFinite(days) && !isNaN(days) && days > 0) ? days + (days===1?' day':' days') : '—';
+
+  drawPowerCurve(pA, mdeType, zAlpha, zBeta);
+}
+function requiredN(pA,pB,zAlpha,zBeta){
+  if (Math.abs(pB - pA) < 1e-9) return Infinity;
+  const num = Math.pow(zAlpha+zBeta,2) * (pA*(1-pA)+pB*(1-pB));
+  const den = Math.pow(pB-pA,2);
+  return num/den;
+}
+function drawPowerCurve(pA, mdeType, zAlpha, zBeta){
+  const mdes = [2,4,6,8,10,15,20,30,40,50];
+  const ns = mdes.map(m=>{
+    const pB = mdeType==='relative' ? pA*(1+m/100) : pA+m/100;
+    const req = requiredN(pA,pB,zAlpha,zBeta);
+    return isFinite(req) && req > 0 ? Math.ceil(req) : null;
+  });
+  const ctx = document.getElementById('powerCurveChart');
+  if(powerChart) powerChart.destroy();
+  powerChart = new Chart(ctx, {
+    type:'line',
+    data:{ labels:mdes.map(m=>m+'%'), datasets:[{ label:'Required n / variant', data:ns, borderColor:'#FFAC88', backgroundColor:'rgba(255,172,136,0.12)', fill:true, tension:.35, pointRadius:3, pointBackgroundColor:'#FFC695' }] },
+    options: baseChartOptions('Minimum detectable effect', 'Users needed per variant')
+  });
+}
+function baseChartOptions(xTitle, yTitle){
+  return {
+    responsive:true,
+    maintainAspectRatio:false,
+    plugins:{ legend:{ labels:{ color:'#C7C3D6', font:{family:'Inter'} } } },
+    scales:{
+      x:{ title:{display:!!xTitle, text:xTitle, color:'#8C8AA0'}, ticks:{color:'#8C8AA0'}, grid:{color:'rgba(255,255,255,0.05)'} },
+      y:{ title:{display:!!yTitle, text:yTitle, color:'#8C8AA0'}, ticks:{color:'#8C8AA0'}, grid:{color:'rgba(255,255,255,0.05)'} }
+    }
+  };
+}
+
+/* =========================================================
+   02 — DATA MODES
+   ========================================================= */
+function setDataMode(mode){
+  currentDataMode = mode;
+  document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('active', c.dataset.mode===mode));
+  document.getElementById('mode_proportion').style.display = mode==='proportion' ? 'grid' : 'none';
+  document.getElementById('mode_continuous').style.display = mode==='continuous' ? 'grid' : 'none';
+  document.getElementById('mode_csv').style.display = mode==='csv' ? 'block' : 'none';
+  if(mode!=='csv') calcAB();
+}
+function generateSyntheticData(){
+  if(currentDataMode==='csv') setDataMode('proportion');
+  if(currentDataMode==='proportion'){
+    const visA = 3000+Math.floor(Math.random()*3000);
+    const visB = 3000+Math.floor(Math.random()*3000);
+    const trueRateA = 0.03+Math.random()*0.05;
+    const lift = (Math.random()*0.3)-0.05;
+    const trueRateB = trueRateA*(1+lift);
+    document.getElementById('p_visA').value = visA;
+    document.getElementById('p_convA').value = Math.round(visA*trueRateA);
+    document.getElementById('p_visB').value = visB;
+    document.getElementById('p_convB').value = Math.round(visB*trueRateB);
+  } else {
+    const nA = 400+Math.floor(Math.random()*400);
+    const nB = 400+Math.floor(Math.random()*400);
+    const meanA = 30+Math.random()*30;
+    const meanB = meanA*(1+((Math.random()*0.2)-0.02));
+    document.getElementById('c_nA').value=nA; document.getElementById('c_meanA').value=meanA.toFixed(2); document.getElementById('c_sdA').value=(meanA*0.3).toFixed(2);
+    document.getElementById('c_nB').value=nB; document.getElementById('c_meanB').value=meanB.toFixed(2); document.getElementById('c_sdB').value=(meanB*0.32).toFixed(2);
+  }
+  calcAB();
+  goTo('results');
+}
+function runDemoFromOverview(){
+  setDataMode('proportion');
+  generateSyntheticData();
+}
+
+/* CSV upload */
+const dropZone = document.getElementById('dropZone');
+const csvInput = document.getElementById('csvInput');
+let parsedCsv = null;
+csvInput.addEventListener('change', e=>{ if(e.target.files[0]) handleCsvFile(e.target.files[0]); });
+dropZone.addEventListener('dragover', e=>{ e.preventDefault(); dropZone.classList.add('drag'); });
+dropZone.addEventListener('dragleave', ()=>dropZone.classList.remove('drag'));
+dropZone.addEventListener('drop', e=>{
+  e.preventDefault(); dropZone.classList.remove('drag');
+  if(e.dataTransfer.files[0]) handleCsvFile(e.dataTransfer.files[0]);
+});
+function handleCsvFile(file){
+  document.getElementById('csvStatus').textContent = 'Parsing '+file.name+'…';
+  Papa.parse(file, {
+    header:true, skipEmptyLines:true, dynamicTyping:true,
+    complete: results=>{
+      parsedCsv = results.data;
+      const cols = results.meta.fields;
+      if (!cols || cols.length === 0) {
+        document.getElementById('csvStatus').textContent = 'No columns detected. Please check your CSV format.';
+        return;
+      }
+      const groupSel = document.getElementById('csvGroupCol');
+      const metricSel = document.getElementById('csvMetricCol');
+      groupSel.innerHTML = cols.map(c=>`<option value="${c}">${c}</option>`).join('');
+      metricSel.innerHTML = cols.map(c=>`<option value="${c}">${c}</option>`).join('');
+      document.getElementById('csvColMap').style.display='block';
+      document.getElementById('csvStatus').textContent = `Loaded ${parsedCsv.length.toLocaleString()} rows. Map your columns below.`;
+    },
+    error: err=>{ document.getElementById('csvStatus').textContent = 'Could not parse file: '+err.message; }
+  });
+}
+function processCsv(){
+  if(!parsedCsv) return;
+  const groupCol = document.getElementById('csvGroupCol').value;
+  const metricCol = document.getElementById('csvMetricCol').value;
+  const groups = {};
+  parsedCsv.forEach(row=>{
+    const g = row[groupCol]; const v = row[metricCol];
+    if(g===undefined || v===undefined || v===null || v==='') return;
+    if(!groups[g]) groups[g] = [];
+    groups[g].push(Number(v));
+  });
+  const keys = Object.keys(groups);
+  if(keys.length < 2){ document.getElementById('csvStatus').textContent = 'Need at least two distinct group values in that column.'; return; }
+  const [gA, gB] = keys;
+  const dataA = groups[gA], dataB = groups[gB];
+  
+  // Guard against division by zero in variance
+  if (dataA.length < 2 || dataB.length < 2) {
+    document.getElementById('csvStatus').textContent = 'Each group must have at least 2 rows.';
+    return;
+  }
+
+  const isBinary = [...dataA,...dataB].every(v=>v===0||v===1);
+
+  if(isBinary){
+    setDataMode('proportion');
+    document.getElementById('p_visA').value = dataA.length;
+    document.getElementById('p_convA').value = dataA.reduce((a,b)=>a+b,0);
+    document.getElementById('p_visB').value = dataB.length;
+    document.getElementById('p_convB').value = dataB.reduce((a,b)=>a+b,0);
+  } else {
+    setDataMode('continuous');
+    const meanA = dataA.reduce((a,b)=>a+b,0)/dataA.length;
+    const meanB = dataB.reduce((a,b)=>a+b,0)/dataB.length;
+    const sdA = Math.sqrt(dataA.reduce((s,v)=>s+Math.pow(v-meanA,2),0)/(dataA.length-1));
+    const sdB = Math.sqrt(dataB.reduce((s,v)=>s+Math.pow(v-meanB,2),0)/(dataB.length-1));
+    document.getElementById('c_nA').value=dataA.length; document.getElementById('c_meanA').value=meanA.toFixed(3); document.getElementById('c_sdA').value=sdA.toFixed(3);
+    document.getElementById('c_nB').value=dataB.length; document.getElementById('c_meanB').value=meanB.toFixed(3); document.getElementById('c_sdB').value=sdB.toFixed(3);
+  }
+  calcAB();
+  goTo('results');
+}
+
+/* Minimal error-bar plugin for Chart.js bar charts (dataset.errorBars = [halfWidth,...]) */
+const errorBarPlugin = {
+  id:'errorBarPlugin',
+  afterDatasetsDraw(chart){
+    const {ctx} = chart;
+    chart.data.datasets.forEach((ds,dsIndex)=>{
+      if(!ds.errorBars) return;
+      const meta = chart.getDatasetMeta(dsIndex);
+      meta.data.forEach((bar,i)=>{
+        const err = ds.errorBars[i];
+        if(err===undefined || isNaN(err)) return;
+        const yScale = chart.scales.y;
+        const x = bar.x;
+        const yTop = yScale.getPixelForValue(ds.data[i]+err);
+        const yBot = yScale.getPixelForValue(ds.data[i]-err);
+        ctx.save();
+        ctx.strokeStyle = '#F4EFE9';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, yTop); ctx.lineTo(x, yBot);
+        ctx.moveTo(x-7, yTop); ctx.lineTo(x+7, yTop);
+        ctx.moveTo(x-7, yBot); ctx.lineTo(x+7, yBot);
+        ctx.stroke();
+        ctx.restore();
+      });
+    });
+  }
+};
+Chart.register(errorBarPlugin);
+
+/* =========================================================
+   03 — CORE TEST ENGINE
+   ========================================================= */
+let distChart, barChart, bayesChart;
+function calcAB(){
+  if(currentDataMode==='proportion'){
+    const visA=Math.max(1, +document.getElementById('p_visA').value), convA=Math.max(0, +document.getElementById('p_convA').value);
+    const visB=Math.max(1, +document.getElementById('p_visB').value), convB=Math.max(0, +document.getElementById('p_convB').value);
+    
+    const pA=convA/visA, pB=convB/visB;
+    const pPool=(convA+convB)/(visA+visB);
+    const se=Math.sqrt(Math.max(1e-9, pPool*(1-pPool)*(1/visA+1/visB)));
+    const z=(pB-pA)/se;
+    const p = zTwoTailedP(z);
+    const seDiffCI = Math.sqrt(Math.max(1e-9, pA*(1-pA)/visA + pB*(1-pB)/visB));
+    const diff = pB-pA;
+    const ciLow = diff - 1.96*seDiffCI, ciHigh = diff + 1.96*seDiffCI;
+    const relUplift = pA > 0 ? ((pB-pA)/pA*100) : 0;
+    
+    lastResult = {
+      type:'Two-proportion z-test', p, stat:z, statLabel:'z', df:null,
+      effectLabel: (relUplift>=0?'+':'')+relUplift.toFixed(2)+'% relative',
+      ciLabel: (ciLow*100).toFixed(2)+'% to '+(ciHigh*100).toFixed(2)+'% diff',
+      summary:[
+        ['Sample size', visA.toLocaleString(), visB.toLocaleString()],
+        ['Conversions', convA.toLocaleString(), convB.toLocaleString()],
+        ['Rate', (pA*100).toFixed(2)+'%', (pB*100).toFixed(2)+'%'],
+        ['Std. error', se.toFixed(5), se.toFixed(5)],
+      ],
+      chartType:'proportion', pA, pB, seA:Math.sqrt(Math.max(1e-9, pA*(1-pA)/visA)), seB:Math.sqrt(Math.max(1e-9, pB*(1-pB)/visB)),
+      raw:{visA,convA,visB,convB}
+    };
+    renderResults();
+    calcBayes();
+  } else if(currentDataMode==='continuous'){
+    const nA=Math.max(2, +document.getElementById('c_nA').value), meanA=+document.getElementById('c_meanA').value, sdA=Math.max(1e-6, +document.getElementById('c_sdA').value);
+    const nB=Math.max(2, +document.getElementById('c_nB').value), meanB=+document.getElementById('c_meanB').value, sdB=Math.max(1e-6, +document.getElementById('c_sdB').value);
+    
+    const seA=sdA/Math.sqrt(nA), seB=sdB/Math.sqrt(nB);
+    const seDiff=Math.sqrt(seA*seA+seB*seB);
+    const t=seDiff > 0 ? (meanB-meanA)/seDiff : 0;
+    
+    // Welch-Satterthwaite degrees of freedom
+    const dfNum = Math.pow(seA*seA + seB*seB, 2);
+    const dfDen = (Math.pow(seA, 4) / (nA - 1)) + (Math.pow(seB, 4) / (nB - 1));
+    const df = dfDen > 0 ? dfNum / dfDen : nA + nB - 2;
+    
+    const p = df > 0 ? tTwoTailedP(t, df) : 1;
+    const diff = meanB-meanA;
+    const tcrit = df > 1 ? normalInv(0.975) : 1.96; 
+    const ciLow = diff - tcrit*seDiff, ciHigh = diff + tcrit*seDiff;
+    const pooledSD = Math.sqrt(((nA-1)*sdA*sdA + (nB-1)*sdB*sdB)/(nA+nB-2));
+    const cohensD = pooledSD > 0 ? diff/pooledSD : 0;
+    
+    lastResult = {
+      type:"Welch's t-test", p, stat:t, statLabel:'t', df,
+      effectLabel: (diff>=0?'+':'')+diff.toFixed(3)+' (d='+cohensD.toFixed(2)+')',
+      ciLabel: ciLow.toFixed(3)+' to '+ciHigh.toFixed(3),
+      summary:[
+        ['Sample size', nA.toLocaleString(), nB.toLocaleString()],
+        ['Mean', meanA.toFixed(3), meanB.toFixed(3)],
+        ['Std dev', sdA.toFixed(3), sdB.toFixed(3)],
+        ['Std. error', seA.toFixed(4), seB.toFixed(4)],
+      ],
+      chartType:'continuous', meanA, meanB, sdA, sdB, seA, seB
+    };
+    renderResults();
+    document.getElementById('bayes_probBwins').textContent='—';
+    document.getElementById('bayes_loss').textContent='—';
+    if(bayesChart){ bayesChart.destroy(); bayesChart=null; }
+  }
+}
+
+function verdictFromP(p){
+  if (isNaN(p)) return {label:'Inconclusive', color:'#7C7777', angle:90, sub:'Invalid data, check inputs.'};
+  const angle = Math.max(4, Math.min(176, (1-p)*180));
+  let label, sub, color;
+  if(p<0.01){ label='Highly significant'; color='#FFAC88'; sub='p < 0.01 — very strong evidence of a real difference.'; }
+  else if(p<0.05){ label='Statistically significant'; color='#FFAC88'; sub='p < 0.05 — the difference is unlikely to be random noise.'; }
+  else if(p<0.1){ label='Marginal / inconclusive'; color='#AE9281'; sub='0.05 ≤ p < 0.10 — weak signal, consider more data.'; }
+  else { label='Not significant'; color='#7C7777'; sub='p ≥ 0.10 — no reliable evidence of a difference yet.'; }
+  return {label, color, angle, sub};
+}
+function setDial(needleId, arcId, verdictId, subId, p){
+  const v = verdictFromP(p);
+  const needle = document.getElementById(needleId);
+  const arc = document.getElementById(arcId);
+  
+  // Smoothly rotate needle from -90deg (pointing left) to +90deg (pointing right)
+  const deg = v.angle - 90;
+  needle.style.transform = `rotate(${deg}deg)`;
+  needle.style.stroke = v.color;
+  
+  const circumference = 345.6;
+  const fraction = v.angle/180;
+  arc.setAttribute('stroke-dashoffset', (circumference*(1-fraction)).toFixed(2));
+  arc.setAttribute('stroke', v.color);
+  
+  const verdictEl = document.getElementById(verdictId);
+  verdictEl.textContent = v.label;
+  verdictEl.style.color = v.color;
+  document.getElementById(subId).textContent = v.sub;
+}
+
+function renderResults(){
+  if(!lastResult) return;
+  document.getElementById('r_testType').textContent = lastResult.type;
+  document.getElementById('r_pvalue').textContent = lastResult.p<0.0001 ? '<0.0001' : lastResult.p.toFixed(4);
+  document.getElementById('r_effect').textContent = lastResult.effectLabel;
+  document.getElementById('r_ci').textContent = lastResult.ciLabel;
+  setDial('needle2','dialFillArc2','resVerdict','resVerdictSub', lastResult.p);
+  setDial('needle','dialFillArc','overviewVerdict','overviewVerdictSub', lastResult.p);
+
+  const tbody = document.getElementById('summaryBody');
+  tbody.innerHTML = lastResult.summary.map(row=>`<tr><td>${row[0]}</td><td>${row[1]}</td><td>${row[2]}</td></tr>`).join('')
+    + `<tr><td>${lastResult.statLabel}-statistic</td><td colspan="2">${lastResult.stat.toFixed(4)}${lastResult.df?(' (df='+lastResult.df.toFixed(1)+')'):''}</td></tr>`
+    + `<tr><td>p-value (two-tailed)</td><td colspan="2">${lastResult.p<0.0001?'<0.0001':lastResult.p.toFixed(5)}</td></tr>`;
+
+  drawDistChart();
+  drawBarChart();
+  updateAdvancedTools();
+}
+
+function drawDistChart(){
+  const ctx = document.getElementById('distChart');
+  let labels, dataA, dataB, meanA, meanB, seA, seB;
+  if(lastResult.chartType==='proportion'){
+    meanA=lastResult.pA; meanB=lastResult.pB; seA=lastResult.seA; seB=lastResult.seB;
+  } else {
+    meanA=lastResult.meanA; meanB=lastResult.meanB; seA=lastResult.seA; seB=lastResult.seB;
+  }
+  
+  // Guard standard errors against division by zero
+  seA = Math.max(seA, 1e-5);
+  seB = Math.max(seB, 1e-5);
+
+  const lo = Math.min(meanA-4*seA, meanB-4*seB);
+  const hi = Math.max(meanA+4*seA, meanB+4*seB);
+  const N=60; labels=[]; dataA=[]; dataB=[];
+  for(let i=0;i<=N;i++){
+    const x = lo + (hi-lo)*i/N;
+    labels.push(lastResult.chartType==='proportion' ? (x*100).toFixed(2)+'%' : x.toFixed(1));
+    dataA.push(gaussPdf(x,meanA,seA));
+    dataB.push(gaussPdf(x,meanB,seB));
+  }
+  if(distChart) distChart.destroy();
+  distChart = new Chart(ctx, {
+    type:'line',
+    data:{ labels, datasets:[
+      {label:'Control (A)', data:dataA, borderColor:'#7C7777', backgroundColor:'rgba(124,119,119,0.15)', fill:true, pointRadius:0, tension:.3},
+      {label:'Variant (B)', data:dataB, borderColor:'#FFAC88', backgroundColor:'rgba(255,172,136,0.18)', fill:true, pointRadius:0, tension:.3}
+    ]},
+    options: baseChartOptions(null, 'Density')
+  });
+}
+function gaussPdf(x,mean,sd){ return (1/(sd*Math.sqrt(2*Math.PI))) * Math.exp(-0.5*Math.pow((x-mean)/sd,2)); }
+
+function drawBarChart(){
+  const ctx = document.getElementById('barChart');
+  let labels=['Control (A)','Variant (B)'], vals, errs;
+  if(lastResult.chartType==='proportion'){
+    vals=[lastResult.pA*100, lastResult.pB*100];
+    errs=[lastResult.seA*100*1.96, lastResult.seB*100*1.96];
+  } else {
+    vals=[lastResult.meanA, lastResult.meanB];
+    errs=[lastResult.seA*1.96, lastResult.seB*1.96];
+  }
+  if(barChart) barChart.destroy();
+  barChart = new Chart(ctx, {
+    type:'bar',
+    data:{ labels, datasets:[{ label: lastResult.chartType==='proportion'?'Conversion rate (%)':'Mean value', data:vals, backgroundColor:['#4E5462','#FFAC88'], borderRadius:8,
+      errorBars:errs }]},
+    options:{
+      ...baseChartOptions(null, lastResult.chartType==='proportion'?'Conversion %':'Mean'),
+      plugins:{ legend:{display:false},
+        tooltip:{ callbacks:{ afterLabel: ctx2=>'±'+errs[ctx2.dataIndex].toFixed(3)+' (95% CI half-width)' } } }
+    }
+  });
+}
+
+/* =========================================================
+   04 — BAYESIAN BETA-BINOMIAL
+   ========================================================= */
+function calcBayes(){
+  if(!lastResult || lastResult.chartType!=='proportion') return;
+  const priorA = parseFloat(document.getElementById('bayes_priorA').value);
+  const pA_prior = isNaN(priorA) || priorA < 0.5 ? 1 : priorA;
+  const priorB = parseFloat(document.getElementById('bayes_priorB').value);
+  const pB_prior = isNaN(priorB) || priorB < 0.5 ? 1 : priorB;
+  
+  const {visA, convA, visB, convB} = lastResult.raw;
+  const aA = pA_prior+convA, bA = pA_prior+(visA-convA);
+  const aB = pB_prior+convB, bB = pB_prior+(visB-convB);
+
+  const N=20000; let bWins=0; let lossSum=0;
+  for(let i=0;i<N;i++){
+    const sa=randBeta(aA,bA), sb=randBeta(aB,bB);
+    if(sb>sa) bWins++;
+    lossSum += Math.max(sa-sb,0);
+  }
+  const probBwins = bWins/N*100;
+  const expLoss = lossSum/N*100;
+  document.getElementById('bayes_probBwins').textContent = probBwins.toFixed(1)+'%';
+  document.getElementById('bayes_loss').textContent = expLoss.toFixed(3)+' pts';
+
+  drawBayesChart(aA,bA,aB,bB);
+}
+function betaPdf(x,a,b){
+  if(x<=0||x>=1) return 0;
+  return Math.exp((a-1)*Math.log(x)+(b-1)*Math.log(1-x) - (lnGamma(a)+lnGamma(b)-lnGamma(a+b)));
+}
+function drawBayesChart(aA,bA,aB,bB){
+  const ctx = document.getElementById('bayesChart');
+  const N=100, labels=[], dA=[], dB=[];
+  
+  // Focus density curve on area containing non-trivial values
+  const meanA = aA / (aA + bA);
+  const meanB = aB / (aB + bB);
+  const varA = (aA * bA) / (Math.pow(aA + bA, 2) * (aA + bA + 1));
+  const varB = (aB * bB) / (Math.pow(aB + bB, 2) * (aB + bB + 1));
+  const sdA = Math.sqrt(varA);
+  const sdB = Math.sqrt(varB);
+  
+  const minX = Math.max(1e-5, Math.min(meanA - 4 * sdA, meanB - 4 * sdB));
+  const maxX = Math.min(1 - 1e-5, Math.max(meanA + 4 * sdA, meanB + 4 * sdB));
+
+  for(let i=0;i<=N;i++){
+    const x=minX + (maxX-minX)*i/N;
+    labels.push((x*100).toFixed(2)+'%');
+    dA.push(betaPdf(x,aA,bA));
+    dB.push(betaPdf(x,aB,bB));
+  }
+  if(bayesChart) bayesChart.destroy();
+  bayesChart = new Chart(ctx, {
+    type:'line',
+    data:{ labels, datasets:[
+      {label:'Control (A) posterior', data:dA, borderColor:'#7C7777', backgroundColor:'rgba(124,119,119,0.15)', fill:true, pointRadius:0, tension:.3},
+      {label:'Variant (B) posterior', data:dB, borderColor:'#FFAC88', backgroundColor:'rgba(255,172,136,0.18)', fill:true, pointRadius:0, tension:.3}
+    ]},
+    options: baseChartOptions('Conversion rate', 'Density')
+  });
+}
+
+/* =========================================================
+   05 — HISTORY (localStorage)
+   ========================================================= */
+function saveToHistory(){
+  if(!lastResult) return;
+  const entry = {
+    id: Date.now(),
+    date: new Date().toLocaleString(),
+    type: lastResult.type,
+    p: lastResult.p,
+    effect: lastResult.effectLabel,
+    ci: lastResult.ciLabel,
+    verdict: verdictFromP(lastResult.p).label
+  };
+  history.unshift(entry);
+  localStorage.setItem('splitlab_history', JSON.stringify(history));
+  renderHistory();
+  goTo('history');
+}
+function clearHistory(){
+  if(!confirm('Clear all saved experiment runs? This cannot be undone.')) return;
+  history=[]; localStorage.setItem('splitlab_history','[]'); renderHistory();
+}
+function deleteHistoryItem(id){
+  history = history.filter(h=>h.id!==id);
+  localStorage.setItem('splitlab_history', JSON.stringify(history));
+  renderHistory();
+}
+function toggleFdr() {
+  renderHistory();
+}
+
+function renderHistory(){
+  const el = document.getElementById('historyList');
+  if(history.length===0){
+    el.innerHTML = `<div class="empty"><div class="big">—</div>No saved runs yet. Compute a result and click "Save this run to history."</div>`;
+    const fdrMsg = document.getElementById('fdr_message');
+    if (fdrMsg) fdrMsg.style.display = 'none';
+    return;
+  }
+
+  const fdrActive = document.getElementById('fdr_toggle') && document.getElementById('fdr_toggle').checked;
+  const fdrMsg = document.getElementById('fdr_message');
+  
+  let fdrSigIds = new Set();
+  
+  if (fdrActive) {
+    if (history.length < 2) {
+      if (fdrMsg) {
+        fdrMsg.innerHTML = `<div class="note"><b>FDR Info:</b> At least 2 saved runs are required to apply a Benjamini-Hochberg false discovery rate correction (there is nothing to correct across with only one test).</div>`;
+        fdrMsg.style.display = 'block';
+      }
+    } else {
+      if (fdrMsg) fdrMsg.style.display = 'none';
+      const m = history.length;
+      const sorted = history.map(item => ({ id: item.id, p: item.p }))
+                            .sort((a, b) => a.p - b.p);
+      const q = 0.05;
+      let maxK = -1;
+      for (let i = 0; i < m; i++) {
+        const rank = i + 1;
+        if (sorted[i].p <= (rank / m) * q) {
+          maxK = i;
+        }
+      }
+      for (let i = 0; i <= maxK; i++) {
+        fdrSigIds.add(sorted[i].id);
+      }
+    }
+  } else {
+    if (fdrMsg) fdrMsg.style.display = 'none';
+  }
+
+  el.innerHTML = history.map(h=> {
+    let fdrBadge = '';
+    if (fdrActive && history.length >= 2) {
+      const isFdrSig = fdrSigIds.has(h.id);
+      fdrBadge = `<span class="badge ${isFdrSig?'win':'lose'}"><span class="dot badge dot"></span>FDR: ${isFdrSig?'significant':'not significant'}</span>`;
+    }
+    return `
+    <div class="hist-row">
+      <div>
+        <div class="name">${h.type} — ${h.effect}</div>
+        <div class="meta">${h.date} · p = ${h.p<0.0001?'<0.0001':h.p.toFixed(4)} · CI ${h.ci}</div>
+      </div>
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <span class="badge ${h.p<0.05?'win':'lose'}"><span class="dot badge dot"></span>${h.verdict}</span>
+        ${fdrBadge}
+        <button class="btn ghost" onclick="deleteHistoryItem(${h.id})">Delete</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+renderHistory();
+
+/* =========================================================
+   EXPORT
+   ========================================================= */
+function exportCsv(){
+  if(!lastResult){ alert('Run a test first.'); return; }
+  const rows = [
+    ['Metric','Value'],
+    ['Test type', lastResult.type],
+    ['p-value', lastResult.p],
+    ['Statistic', lastResult.stat],
+    ['Effect', lastResult.effectLabel],
+    ['95% CI', lastResult.ciLabel],
+    ['Verdict', verdictFromP(lastResult.p).label],
+    ['Generated', new Date().toISOString()]
+  ];
+  lastResult.summary.forEach(r=>rows.push(r));
+  const csv = rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const blob = new Blob([csv], {type:'text/csv'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href=url; a.download='splitlab-report-'+Date.now()+'.csv'; a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* =========================================================
+   LISTENERS AND INITIALIZATION
+   ========================================================= */
+// Design parameters
+['ss_baseline','ss_mde','ss_mdetype','ss_alpha','ss_power','ss_variants','ss_traffic'].forEach(id=>{
+  const el = document.getElementById(id);
+  if(el) {
+    el.addEventListener('input', calcSampleSize);
+    el.addEventListener('change', calcSampleSize);
+  }
+});
+
+// Manual input data
+['p_visA', 'p_convA', 'p_visB', 'p_convB', 'c_nA', 'c_meanA', 'c_sdA', 'c_nB', 'c_meanB', 'c_sdB'].forEach(id => {
+  const el = document.getElementById(id);
+  if(el) {
+    el.addEventListener('input', calcAB);
+    el.addEventListener('change', calcAB);
+  }
+});
+
+// Bayesian priors
+['bayes_priorA', 'bayes_priorB'].forEach(id => {
+  const el = document.getElementById(id);
+  if(el) {
+    el.addEventListener('input', calcBayes);
+    el.addEventListener('change', calcBayes);
+  }
+});
+
+/* init */
+calcSampleSize();
+calcAB();
+loadSharedState();
+window.addEventListener('hashchange', loadSharedState);
+runSplashAnimation();
+
+// Advanced tools inputs
+const expectedShareInput = document.getElementById('srm_expected_share');
+if (expectedShareInput) {
+  expectedShareInput.addEventListener('input', calcSRM);
+  expectedShareInput.addEventListener('change', calcSRM);
+}
+const healthDaysInput = document.getElementById('health_days_running');
+if (healthDaysInput) {
+  healthDaysInput.addEventListener('input', renderChecklist);
+  healthDaysInput.addEventListener('change', renderChecklist);
+}
+
+// Advanced Tools Core Logic
+function lockPlan() {
+  const baseline = parseFloat(document.getElementById('ss_baseline').value);
+  const mde = parseFloat(document.getElementById('ss_mde').value);
+  const mdeType = document.getElementById('ss_mdetype').value;
+  const alpha = parseFloat(document.getElementById('ss_alpha').value);
+  const power = parseFloat(document.getElementById('ss_power').value);
+  const variants = parseInt(document.getElementById('ss_variants').value);
+  
+  const pA = baseline / 100;
+  const pB = mdeType === 'relative' ? pA * (1 + mde / 100) : pA + mde / 100;
+  const adjustedAlpha = variants > 2 ? alpha / (variants - 1) : alpha;
+  const zAlpha = normalInv(1 - adjustedAlpha / 2);
+  const zBeta = normalInv(power);
+  const n = requiredN(pA, pB, zAlpha, zBeta);
+  const requiredNPerVariant = (isFinite(n) && !isNaN(n) && n > 0) ? Math.ceil(n) : 0;
+  
+  const plan = {
+    baseline,
+    mde,
+    mdeType,
+    alpha,
+    power,
+    variants,
+    requiredN: requiredNPerVariant,
+    timestamp: Date.now()
+  };
+  
+  localStorage.setItem('splitlab_locked_plan', JSON.stringify(plan));
+  updateAdvancedTools();
+}
+
+function clearLock() {
+  localStorage.removeItem('splitlab_locked_plan');
+  updateAdvancedTools();
+}
+
+function renderLock() {
+  const planStr = localStorage.getItem('splitlab_locked_plan');
+  const display = document.getElementById('lock_display');
+  if (!display) return;
+  
+  if (!planStr) {
+    display.innerHTML = `No plan locked. Configure parameters in "Design the Test" and lock them here.`;
+    return;
+  }
+  
+  const plan = JSON.parse(planStr);
+  const dateStr = new Date(plan.timestamp).toLocaleString();
+  
+  let progressHtml = '';
+  if (lastResult && lastResult.chartType === 'proportion') {
+    const { visA, visB } = lastResult.raw;
+    const actualTotal = visA + visB;
+    const plannedTotal = plan.requiredN * plan.variants;
+    const pct = plannedTotal > 0 ? Math.round((actualTotal / plannedTotal) * 100) : 0;
+    const barPct = Math.min(100, pct);
+    
+    progressHtml = `
+      <div style="margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px;">
+        <div style="display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 4px;">
+          <span><b>Progress:</b> ${actualTotal.toLocaleString()} / ${plannedTotal.toLocaleString()} users</span>
+          <span><b>${pct}%</b></span>
+        </div>
+        <div class="progress-bg">
+          <div class="progress-fill" style="width: ${barPct}%;"></div>
+        </div>
+      </div>
+    `;
+  } else if (lastResult && lastResult.chartType === 'continuous') {
+    progressHtml = `
+      <div style="margin-top: 8px; font-size: 12px; color: var(--text-low);">
+        Progress bar is only available for conversion data.
+      </div>
+    `;
+  }
+  
+  display.innerHTML = `
+    <div>
+      <b>Locked Plan (${dateStr}):</b>
+      <ul style="margin: 6px 0 0 16px; padding: 0; font-size: 12px; line-height: 1.5;">
+        <li>Baseline conversion: ${plan.baseline}%</li>
+        <li>MDE: ${plan.mde}% (${plan.mdeType})</li>
+        <li>Significance (α): ${plan.alpha} | Power (1-β): ${plan.power}</li>
+        <li>Variants count: ${plan.variants}</li>
+        <li>Required n per variant: ${plan.requiredN.toLocaleString()}</li>
+      </ul>
+    </div>
+    ${progressHtml}
+  `;
+}
+
+function calcSRM() {
+  const display = document.getElementById('srm_display');
+  if (!display) return;
+  
+  if (!lastResult || lastResult.chartType !== 'proportion') {
+    display.innerHTML = `<div class="note">Please load conversion data first to perform an SRM check.</div>`;
+    return;
+  }
+  
+  const expectedShareInput = document.getElementById('srm_expected_share');
+  let expectedShareA = parseFloat(expectedShareInput.value) / 100;
+  if (isNaN(expectedShareA) || expectedShareA <= 0 || expectedShareA >= 1) {
+    expectedShareA = 0.5;
+  }
+  
+  const { visA, visB } = lastResult.raw;
+  const N = visA + visB;
+  if (N <= 0) {
+    display.innerHTML = `<div class="note">Please load conversion data first to perform an SRM check.</div>`;
+    return;
+  }
+  
+  const expectedA = N * expectedShareA;
+  const expectedB = N * (1 - expectedShareA);
+  
+  const chiSq = Math.pow(visA - expectedA, 2) / expectedA + Math.pow(visB - expectedB, 2) / expectedB;
+  const z = Math.sqrt(chiSq);
+  const p = zTwoTailedP(z);
+  
+  const ratioObservedA = (visA / N * 100).toFixed(2);
+  const ratioObservedB = (visB / N * 100).toFixed(2);
+  const ratioExpectedA = (expectedShareA * 100).toFixed(1);
+  const ratioExpectedB = ((1 - expectedShareA) * 100).toFixed(1);
+  
+  if (p < 0.01) {
+    display.innerHTML = `
+      <div class="note" style="border-color: rgba(255, 172, 136, 0.5); background: rgba(255, 172, 136, 0.08);">
+        <span class="badge win" style="background: rgba(255, 172, 136, 0.2); color: var(--coral); border-color: var(--coral); margin-bottom: 8px;">
+          ⚠️ SRM WARNING (p = ${p < 0.0001 ? '<0.0001' : p.toFixed(5)})
+        </span>
+        <p style="margin: 0; line-height: 1.5; font-size: 13px;">
+          <b>Sample Ratio Mismatch detected!</b> The observed split of ${visA.toLocaleString()} vs ${visB.toLocaleString()} (${ratioObservedA}% / ${ratioObservedB}%) deviates significantly from the expected ${ratioExpectedA}% / ${ratioExpectedB}% split.
+        </p>
+        <p style="margin: 8px 0 0 0; font-size: 12px; color: var(--text-mid);">
+          <b>Action Required:</b> The significance results elsewhere in the app should <i>not</i> be trusted. A critical logging, assignment, or caching issue has likely biased the sample. Resolve this system issue before analyzing results.
+        </p>
+      </div>
+    `;
+  } else {
+    display.innerHTML = `
+      <div class="note" style="border-color: var(--line);">
+        <span class="badge lose" style="margin-bottom: 8px;">
+          ✔ No SRM Detected (p = ${p.toFixed(4)})
+        </span>
+        <p style="margin: 0; line-height: 1.5; font-size: 13px;">
+          The observed split of ${visA.toLocaleString()} vs ${visB.toLocaleString()} (${ratioObservedA}% / ${ratioObservedB}%) is statistically consistent with the expected ${ratioExpectedA}% / ${ratioExpectedB}% split. Randomization looks healthy.
+        </p>
+      </div>
+    `;
+  }
+}
+
+function renderChecklist() {
+  const display = document.getElementById('checklist_display');
+  if (!display) return;
+  
+  const daysRunningInput = document.getElementById('health_days_running');
+  let days = parseInt(daysRunningInput.value);
+  if (isNaN(days) || days < 0) days = 0;
+  
+  // 1. Data loaded
+  const hasData = lastResult !== null;
+  const step1Pass = hasData;
+  const step1Html = `
+    <div class="checklist-item">
+      <span class="chk-icon ${step1Pass ? 'chk-pass' : 'chk-fail'}">${step1Pass ? '✔' : '✘'}</span>
+      <span>${step1Pass ? 'Data has been loaded successfully.' : 'No experiment data has been loaded. Go to the "Load Data" tab.'}</span>
+    </div>
+  `;
+  
+  // 2. Planned sample size reached
+  const planStr = localStorage.getItem('splitlab_locked_plan');
+  let step2Pass = false;
+  let step2Html = '';
+  
+  if (!planStr) {
+    step2Html = `
+      <div class="checklist-item">
+        <span class="chk-icon chk-unknown">?</span>
+        <span>No pre-registration plan is locked. Lock a plan to check sample size targets.</span>
+      </div>
+    `;
+  } else {
+    const plan = JSON.parse(planStr);
+    const plannedTotal = plan.requiredN * plan.variants;
+    let actualTotal = 0;
+    if (lastResult) {
+      if (lastResult.chartType === 'proportion') {
+        actualTotal = lastResult.raw.visA + lastResult.raw.visB;
+      } else {
+        const nAStr = lastResult.summary[0][1].replace(/,/g, '');
+        const nBStr = lastResult.summary[0][2].replace(/,/g, '');
+        actualTotal = parseInt(nAStr) + parseInt(nBStr);
+      }
+    }
+    
+    step2Pass = actualTotal >= plannedTotal;
+    step2Html = `
+      <div class="checklist-item">
+        <span class="chk-icon ${step2Pass ? 'chk-pass' : 'chk-fail'}">${step2Pass ? '✔' : '✘'}</span>
+        <span>${step2Pass ? `Target sample size reached: collected ${actualTotal.toLocaleString()} of planned ${plannedTotal.toLocaleString()} users.` : `Target sample size not reached: collected ${actualTotal.toLocaleString()} of planned ${plannedTotal.toLocaleString()} users.`}</span>
+      </div>
+    `;
+  }
+  
+  // 3. No SRM detected
+  let step3Html = '';
+  if (!hasData || lastResult.chartType !== 'proportion') {
+    step3Html = `
+      <div class="checklist-item">
+        <span class="chk-icon chk-unknown">?</span>
+        <span>SRM check is only available for conversion (proportion) data.</span>
+      </div>
+    `;
+  } else {
+    const expectedShareInput = document.getElementById('srm_expected_share');
+    let expectedShareA = parseFloat(expectedShareInput.value) / 100;
+    if (isNaN(expectedShareA) || expectedShareA <= 0 || expectedShareA >= 1) expectedShareA = 0.5;
+    
+    const { visA, visB } = lastResult.raw;
+    const N = visA + visB;
+    const expectedA = N * expectedShareA;
+    const expectedB = N * (1 - expectedShareA);
+    const chiSq = Math.pow(visA - expectedA, 2) / expectedA + Math.pow(visB - expectedB, 2) / expectedB;
+    const z = Math.sqrt(chiSq);
+    const p = zTwoTailedP(z);
+    
+    const hasSrm = p < 0.01;
+    step3Html = `
+      <div class="checklist-item">
+        <span class="chk-icon ${!hasSrm ? 'chk-pass' : 'chk-fail'}">${!hasSrm ? '✔' : '✘'}</span>
+        <span>${!hasSrm ? `No SRM detected (split ratio is healthy with p = ${p.toFixed(4)}).` : `SRM mismatch detected (p = ${p.toFixed(5)} < 0.01). Results are biased.`}</span>
+      </div>
+    `;
+  }
+  
+  // 4. Duration >= 7 days
+  const step4Pass = days >= 7;
+  const step4Html = `
+    <div class="checklist-item">
+      <span class="chk-icon ${step4Pass ? 'chk-pass' : 'chk-fail'}">${step4Pass ? '✔' : '✘'}</span>
+      <span>${step4Pass ? `Test has been running for ${days} days, capturing weekly cycles.` : `Test has only run for ${days} days (minimum 7 days recommended to avoid day-of-week bias).`}</span>
+    </div>
+  `;
+  
+  display.innerHTML = step1Html + step2Html + step3Html + step4Html;
+}
+
+function generateDecisionMemo() {
+  if (!lastResult) {
+    alert("Please run an experiment first before generating a decision memo.");
+    return;
+  }
+  
+  const verdictObj = verdictFromP(lastResult.p);
+  const daysRunning = parseInt(document.getElementById('health_days_running').value) || 7;
+  
+  let srmText = "N/A (Continuous metric)";
+  let hasSrm = false;
+  if (lastResult.chartType === 'proportion') {
+    const expectedShareA = (parseFloat(document.getElementById('srm_expected_share').value) || 50) / 100;
+    const { visA, visB } = lastResult.raw;
+    const N = visA + visB;
+    const expectedA = N * expectedShareA;
+    const expectedB = N * (1 - expectedShareA);
+    const chiSq = Math.pow(visA - expectedA, 2) / expectedA + Math.pow(visB - expectedB, 2) / expectedB;
+    const z = Math.sqrt(chiSq);
+    const p = zTwoTailedP(z);
+    hasSrm = p < 0.01;
+    srmText = hasSrm 
+      ? `WARNING: Mismatch detected! (p = ${p < 0.0001 ? '<0.0001' : p.toFixed(5)} < 0.01)` 
+      : `Healthy (p = ${p.toFixed(4)})`;
+  }
+  
+  const planStr = localStorage.getItem('splitlab_locked_plan');
+  let planDetailsText = "No locked pre-registration plan found.";
+  let underpowered = false;
+  if (planStr) {
+    const plan = JSON.parse(planStr);
+    const plannedTotal = plan.requiredN * plan.variants;
+    let actualTotal = 0;
+    if (lastResult.chartType === 'proportion') {
+      actualTotal = lastResult.raw.visA + lastResult.raw.visB;
+    } else {
+      const nAStr = lastResult.summary[0][1].replace(/,/g, '');
+      const nBStr = lastResult.summary[0][2].replace(/,/g, '');
+      actualTotal = parseInt(nAStr) + parseInt(nBStr);
+    }
+    underpowered = actualTotal < plannedTotal;
+    planDetailsText = `Pre-registered on ${new Date(plan.timestamp).toLocaleString()}
+- Baseline conversion: ${plan.baseline}%
+- Target MDE: ${plan.mde}% (${plan.mdeType})
+- Target sample size per variant: ${plan.requiredN.toLocaleString()} (Total: ${plannedTotal.toLocaleString()})
+- Actual sample size collected: ${actualTotal.toLocaleString()} (${Math.round(actualTotal / plannedTotal * 100)}% of target)`;
+  }
+  
+  let recommendation = "";
+  if (hasSrm) {
+    recommendation = "⚠️ **HOLD FOR INVESTIGATION:** A Sample Ratio Mismatch (SRM) was detected. The results of this experiment are untrustworthy. Do not ship; investigate the randomization or logging implementation.";
+  } else if (underpowered) {
+    recommendation = "⏳ **KEEP COLLECTING DATA:** The experiment is under-powered. The current sample size is less than the planned target. Stopping early or peeking can inflate false positives.";
+  } else if (lastResult.p < 0.05) {
+    let isPositive = true;
+    if (lastResult.chartType === 'proportion') {
+      isPositive = (lastResult.pB - lastResult.pA) > 0;
+    } else {
+      isPositive = (lastResult.meanB - lastResult.meanA) > 0;
+    }
+    if (isPositive) {
+      recommendation = `🚀 **SHIP VARIANT:** The result is statistically significant ($p = ${lastResult.p < 0.0001 ? '<0.0001' : lastResult.p.toFixed(4)} < 0.05$) with a positive effect (${lastResult.effectLabel}). It is recommended to deploy the variant.`;
+    } else {
+      recommendation = `⛔ **REJECT VARIANT:** The result is statistically significant, but the variant performs worse than the control (${lastResult.effectLabel}). Do not deploy.`;
+    }
+  } else {
+    recommendation = `🛑 **STOP WITH NO DETECTED EFFECT:** The experiment has run its planned duration and sample size, but the difference is not statistically significant ($p = ${lastResult.p.toFixed(4)} \\ge 0.05$). Maintain control.`;
+  }
+  
+  const md = `# SplitLab Experiment Decision Memo
+
+## 1. Recommendation
+${recommendation}
+
+## 2. Test Results Summary
+- **Test Type:** ${lastResult.type}
+- **Statistical Verdict:** ${verdictObj.label} (${verdictObj.sub})
+- **p-value:** ${lastResult.p < 0.0001 ? '<0.0001' : lastResult.p.toFixed(5)}
+- **Observed Effect / Uplift:** ${lastResult.effectLabel}
+- **95% Confidence Interval:** ${lastResult.ciLabel}
+
+## 3. Data Quality & Health Checks
+- **Sample Ratio Mismatch (SRM) Status:** ${srmText}
+- **Test Duration:** ${daysRunning} days (minimum 7 days recommended to capture full-week cycles)
+- **Pre-registration Comparison:**
+${planDetailsText.split('\n').map(l => "  " + l).join('\n')}
+
+---
+*Generated automatically by SplitLab on ${new Date().toLocaleString()} (Local Time).*
+`;
+
+  const blob = new Blob([md], { type: 'text/markdown' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `splitlab-decision-memo-${Date.now()}.md`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function copyShareableLink() {
+  const state = {
+    mode: currentDataMode,
+    inputs: currentDataMode === 'proportion' ? {
+      visA: parseFloat(document.getElementById('p_visA').value),
+      convA: parseFloat(document.getElementById('p_convA').value),
+      visB: parseFloat(document.getElementById('p_visB').value),
+      convB: parseFloat(document.getElementById('p_convB').value)
+    } : {
+      nA: parseFloat(document.getElementById('c_nA').value),
+      meanA: parseFloat(document.getElementById('c_meanA').value),
+      sdA: parseFloat(document.getElementById('c_sdA').value),
+      nB: parseFloat(document.getElementById('c_nB').value),
+      meanB: parseFloat(document.getElementById('c_meanB').value),
+      sdB: parseFloat(document.getElementById('c_sdB').value)
+    }
+  };
+  
+  try {
+    const jsonStr = JSON.stringify(state);
+    const b64 = btoa(unescape(encodeURIComponent(jsonStr)));
+    const shareUrl = window.location.href.split('#')[0] + '#' + b64;
+    
+    navigator.clipboard.writeText(shareUrl).then(() => {
+      alert("Shareable state link copied to clipboard!");
+    }).catch(err => {
+      prompt("Could not copy link automatically. Copy this URL:", shareUrl);
+    });
+  } catch (e) {
+    alert("Error generating shareable link: " + e.message);
+  }
+}
+
+function loadSharedState() {
+  const hash = window.location.hash.substring(1);
+  if (!hash) return;
+  try {
+    const decodedStr = decodeURIComponent(escape(atob(hash)));
+    const state = JSON.parse(decodedStr);
+    if (state && state.mode && state.inputs) {
+      if (state.mode === 'proportion') {
+        document.getElementById('p_visA').value = state.inputs.visA;
+        document.getElementById('p_convA').value = state.inputs.convA;
+        document.getElementById('p_visB').value = state.inputs.visB;
+        document.getElementById('p_convB').value = state.inputs.convB;
+      } else if (state.mode === 'continuous') {
+        document.getElementById('c_nA').value = state.inputs.nA;
+        document.getElementById('c_meanA').value = state.inputs.meanA;
+        document.getElementById('c_sdA').value = state.inputs.sdA;
+        document.getElementById('c_nB').value = state.inputs.nB;
+        document.getElementById('c_meanB').value = state.inputs.meanB;
+        document.getElementById('c_sdB').value = state.inputs.sdB;
+      }
+      setDataMode(state.mode);
+      calcAB();
+    }
+  } catch (e) {
+    console.error("Failed to decode share link state:", e);
+  }
+}
+
+function updateAdvancedTools() {
+  renderLock();
+  calcSRM();
+  renderChecklist();
+}
+
+function runSplashAnimation() {
+  const overlay = document.getElementById('splash-overlay');
+  if (!overlay || overlay.style.display === 'none') {
+    if (overlay) overlay.remove();
+    return;
+  }
+  
+  const wordmark = document.getElementById('splashWordmark');
+  const left = document.getElementById('splashLeft');
+  const right = document.getElementById('splashRight');
+  const labelA = document.getElementById('labelA');
+  const labelB = document.getElementById('labelB');
+  const line = document.getElementById('splashLine');
+  
+  setTimeout(() => {
+    wordmark.classList.add('visible');
+  }, 100);
+  
+  setTimeout(() => {
+    line.style.height = '100vh';
+    labelA.style.opacity = '1';
+    labelB.style.opacity = '1';
+  }, 800);
+  
+  setTimeout(() => {
+    left.style.transform = 'translateX(-10vw)';
+    left.style.opacity = '0';
+    right.style.transform = 'translateX(10vw)';
+    right.style.opacity = '0';
+    line.style.opacity = '0';
+  }, 1600);
+  
+  setTimeout(() => {
+    overlay.style.opacity = '0';
+  }, 2200);
+  
+  setTimeout(() => {
+    overlay.style.display = 'none';
+    overlay.remove();
+    sessionStorage.setItem('splitlab_splash_played', 'true');
+  }, 2700);
+}
+</script>
+</body>
+</html>
