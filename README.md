@@ -47,23 +47,3 @@ You can run SplitLab locally by opening `index.html` directly in any web browser
 # Serves the directory on http://localhost:8000
 python -m http.server 8000
 ```
-
----
-
-## 🌐 Deployment (GitHub Pages)
-
-Since SplitLab is fully client-side and requires zero server-side compilation, you can host it for free on GitHub Pages:
-
-1. Push the code to a GitHub repository:
-   ```bash
-   git init
-   git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPO_NAME.git
-   git add .
-   git commit -m "Initialize SplitLab"
-   git branch -M main
-   git push -u origin main
-   ```
-2. On GitHub, navigate to **Settings → Pages**.
-3. Under **Build and deployment**, set Source to **Deploy from a branch**.
-4. Select `main` branch and `/ (root)` folder, then click **Save**.
-5. Your live app URL will be available in about a minute at `https://YOUR_USERNAME.github.io/YOUR_REPO_NAME/`.
